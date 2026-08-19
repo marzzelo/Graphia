@@ -13,8 +13,8 @@ setup_venv()
 import numpy as np
 
 PluginName = "Linear Combination"
-PluginVersion = "1.1"
-PluginDescription = "Combines point series: Summatory y = Σ kᵢ·yᵢ or Productory y = Π yᵢⁿⁱ"
+PluginVersion = "1.3"
+PluginDescription = "Combines point series: Summatory y = Σ kᵢ·yᵢ + bias or Productory y = G·Π yᵢⁿⁱ"
 
 
 def linear_combination(Action):
@@ -44,7 +44,8 @@ def linear_combination(Action):
     header_height = 170  # Increased for operation type selection
     footer_height = 120
     max_visible_rows = 10
-    visible_rows = min(len(all_series), max_visible_rows)
+    # +1 row for the independent term (bias)
+    visible_rows = min(len(all_series) + 1, max_visible_rows)
     content_height = visible_rows * row_height + 10
     form_height = header_height + content_height + footer_height
     
@@ -98,7 +99,7 @@ def linear_combination(Action):
         
         rb_summatory = vcl.TRadioButton(Form)
         rb_summatory.Parent = Form
-        rb_summatory.Caption = "Summatory: y = Σ kᵢ · yᵢ(x)"
+        rb_summatory.Caption = "Summatory: y = Σ kᵢ · yᵢ(x) + bias"
         rb_summatory.Left = 40
         rb_summatory.Top = 95
         rb_summatory.Width = 200
@@ -106,7 +107,7 @@ def linear_combination(Action):
         
         rb_productory = vcl.TRadioButton(Form)
         rb_productory.Parent = Form
-        rb_productory.Caption = "Productory: y = Π yᵢ(x)ⁿⁱ"
+        rb_productory.Caption = "Productory: y = G · Π yᵢ(x)ⁿⁱ"
         rb_productory.Left = 260
         rb_productory.Top = 95
         rb_productory.Width = 200
@@ -163,21 +164,57 @@ def linear_combination(Action):
         scroll_box.Height = content_height
         scroll_box.BorderStyle = "bsNone"
         
+        # Extra term row: independent term (bias) for Summatory,
+        # gain factor for Productory. Both keep their own value.
+        DEFAULT_BIAS = "0.00"
+        DEFAULT_GAIN = "1.00"
+        extra_values = {"bias": DEFAULT_BIAS, "gain": DEFAULT_GAIN}
+
+        chk_extra = vcl.TCheckBox(scroll_box)
+        chk_extra.Parent = scroll_box
+        chk_extra.Left = 15
+        chk_extra.Top = 8
+        chk_extra.Width = 20
+        chk_extra.Caption = ""
+        chk_extra.Checked = False
+
+        edt_extra = vcl.TEdit(scroll_box)
+        edt_extra.Parent = scroll_box
+        edt_extra.Left = 60
+        edt_extra.Top = 5
+        edt_extra.Width = 80
+        edt_extra.Text = DEFAULT_BIAS
+
+        lbl_extra = vcl.TLabel(scroll_box)
+        lbl_extra.Parent = scroll_box
+        lbl_extra.Left = 160
+        lbl_extra.Top = 8
+        lbl_extra.Caption = "1 (bias)"
+        lbl_extra.Width = 280
+        lbl_extra.Font.Style = {"fsItalic"}
+        labels.append(lbl_extra)
+
         # Function to update column header based on operation type
         def on_operation_change(Sender):
             if rb_summatory.Checked:
                 lbl_col_factor.Caption = "Factor (kᵢ)"
+                extra_values["gain"] = edt_extra.Text
+                edt_extra.Text = extra_values["bias"]
+                lbl_extra.Caption = "1 (bias)"
             else:
                 lbl_col_factor.Caption = "Exponent (nᵢ)"
-        
+                extra_values["bias"] = edt_extra.Text
+                edt_extra.Text = extra_values["gain"]
+                lbl_extra.Caption = "1 (gain)"
+
         rb_summatory.OnClick = on_operation_change
         rb_productory.OnClick = on_operation_change
-        
+
         # Store controls for each series
         series_controls = []  # List of (checkbox, factor_edit, series)
-        
+
         for i, series in enumerate(all_series):
-            y_pos = 5 + i * row_height
+            y_pos = 5 + (i + 1) * row_height
             
             # Checkbox
             chk = vcl.TCheckBox(scroll_box)
@@ -312,10 +349,32 @@ def linear_combination(Action):
                             else:
                                 legend_parts.append(f"({short_legend})^{value:.2g}")
                 
-                if not selected_series:
+                # Extra term: bias (summatory) or gain (productory)
+                extra = 0.0 if is_summatory else 1.0
+                use_extra = chk_extra.Checked
+                if use_extra:
+                    extra_name = "independent term (bias)" if is_summatory else "gain"
+                    try:
+                        extra = float(edt_extra.Text)
+                    except ValueError:
+                        show_error(f"Invalid value for the {extra_name}.",
+                                   "Series Combination")
+                        return
+
+                if not selected_series and not use_extra:
                     show_error("Select at least one series.", "Series Combination")
                     return
-                
+
+                if use_extra:
+                    if is_summatory:
+                        if extra >= 0:
+                            sign = "+" if legend_parts else ""
+                            legend_parts.append(f"{sign}{extra:.2g}")
+                        else:
+                            legend_parts.append(f"{extra:.2g}")
+                    else:
+                        legend_parts.insert(0, f"{extra:.2g}")
+
                 # Calculate combined Y values
                 if is_summatory:
                     y_combined = np.zeros(len(x_base))
@@ -342,7 +401,13 @@ def linear_combination(Action):
                     else:
                         # Productory: multiply by y^exponent
                         y_combined *= np.power(y_interp, value)
-                
+
+                if use_extra:
+                    if is_summatory:
+                        y_combined += extra
+                    else:
+                        y_combined *= extra
+
                 # Create result series
                 new_points = [Point(float(x), float(y)) for x, y in zip(x_base, y_combined)]
                 

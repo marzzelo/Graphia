@@ -328,168 +328,242 @@ def get_all_point_series():
 
 
 # =============================================================================
-# Functions to get selected function (TStdFunc)
+# Functions to get the selected function (TStdFunc / TParFunc)
 # =============================================================================
 
-def get_selected_function():
+# Default sampling ranges used when a function has no explicit From/To
+DEFAULT_STD_RANGE = (-10.0, 10.0)
+DEFAULT_PAR_RANGE = (0.0, 2.0 * 3.141592653589793)
+
+
+def get_function_kind(func):
     """
-    Gets the function (TStdFunc) selected in the Graph function panel.
-    
+    Returns the kind of a Graph function object.
+
+    Args:
+        func: Graph function (TStdFunc, TParFunc, ...)
+
     Returns:
-        tuple: (TStdFunc, None) if there is a valid selected function
+        str: 'std' for y=f(x), 'par' for (x(t), y(t)), 'other' otherwise
+    """
+    if isinstance(func, Graph.TStdFunc):
+        return 'std'
+    if isinstance(func, Graph.TParFunc):
+        return 'par'
+    return 'other'
+
+
+def get_selected_function(allow_parametric=False):
+    """
+    Gets the function selected in the Graph function panel.
+
+    Args:
+        allow_parametric: If True, a TParFunc selection is also accepted.
+
+    Returns:
+        tuple: (func, None) if there is a valid selected function
                (None, str) with error message if no valid selection
     """
     selected = Graph.Selected
-    
+
     if selected is None:
         return None, "No item selected in the function panel."
-    
-    # Check if it's a TStdFunc
-    if not isinstance(selected, Graph.TStdFunc):
-        type_name = type(selected).__name__
-        return None, f"The selected item is not a standard function (TStdFunc).\nCurrent type: {type_name}"
-    
-    return selected, None
+
+    if isinstance(selected, Graph.TStdFunc):
+        return selected, None
+
+    if allow_parametric and isinstance(selected, Graph.TParFunc):
+        return selected, None
+
+    type_name = type(selected).__name__
+    if allow_parametric:
+        expected = "a standard (TStdFunc) or parametric (TParFunc) function"
+    else:
+        expected = "a standard function (TStdFunc)"
+    return None, f"The selected item is not {expected}.\nCurrent type: {type_name}"
 
 
-def sample_std_function(func, ts, t0, tf):
+def _get_equation_text(func):
     """
-    Samples a TStdFunc at discrete points.
-    
-    Evaluates the function at x_i = t0 + i*Ts and returns the resulting points.
-    Uses the function's Eval() method for maximum precision, which evaluates
-    the function using Graph's internal expression parser.
-    
-    Args:
-        func: TStdFunc to sample (from Graph.Selected)
-        ts: Sampling period (must be > 0)
-        t0: Start time (first x value)
-        tf: End time (last x value, tf > t0)
-    
+    Extracts the equation text of a function.
+
     Returns:
-        tuple: (x_vals, y_vals, errors) where:
-               - x_vals: List of x values where function was sampled
-               - y_vals: List of y values (NaN for points that couldn't be evaluated)
-               - errors: List of error messages (max 3)
-    
-    Raises:
-        ValueError: If ts <= 0 or tf <= t0
+        str for standard functions, tuple (x_text, y_text) for parametric ones.
     """
-    import re
-    import math
-    
-    if ts <= 0:
-        raise ValueError("Sampling period must be > 0")
-    if tf <= t0:
-        raise ValueError("End time must be > Start time")
-    
-    # Get function text for fallback evaluation
-    func_text = None
-    for attr in ['Text', 'text', 'Equation', 'equation', 'Formula', 'formula']:
+    equation = getattr(func, 'Equation', None)
+
+    # TParFunc.Equation is a tuple with the x(t) and y(t) expressions
+    if isinstance(equation, (tuple, list)) and len(equation) == 2:
+        return (str(equation[0]), str(equation[1]))
+
+    if equation and str(equation) != 'f(x)':
+        return str(equation)
+
+    for attr in ['Text', 'text', 'equation', 'Formula', 'formula']:
         if hasattr(func, attr):
             val = getattr(func, attr)
             if val and str(val) != 'f(x)':
-                func_text = str(val)
-                break
-    
-    if not func_text and hasattr(func, 'LegendText') and func.LegendText:
-        func_text = str(func.LegendText)
-    
-    if not func_text:
-        func_text = "unknown"
-    
-    # Generate sample points
-    count = int((tf - t0) / ts) + 1
-    x_vals = [t0 + i * ts for i in range(count)]
-    
-    # Evaluate function at each point
-    y_vals = []
-    errors = []
-    for x in x_vals:
+                return str(val)
+
+    if hasattr(func, 'LegendText') and func.LegendText:
+        return str(func.LegendText)
+
+    return "unknown"
+
+
+def _eval_limit(raw, default):
+    """Converts a From/To value (string, number or None) to float."""
+    if raw is None:
+        return default
+    text = str(raw).strip()
+    if text in ('', '-INF', '-inf', '-∞', 'INF', 'inf', '+INF', '+inf', '∞', '+∞'):
+        return default
+    try:
+        return float(text)
+    except (ValueError, TypeError):
         try:
-            # Use Eval() method from TBaseFuncType - returns tuple (x, y)
-            # This evaluates using Graph's internal parser with full precision
-            if hasattr(func, 'Eval'):
-                result = func.Eval(float(x))
-                # Eval returns (x_coord, y_coord) tuple
-                y = result[1]
-            elif hasattr(func, 'CalcY'):
-                # Fallback to CalcY if Eval not available
-                y = func.CalcY(float(x))
-            elif hasattr(func, 'Calc'):
-                y = func.Calc(float(x))
-            else:
-                # Last resort: evaluate using Graph.Eval with substitution
-                expr = re.sub(r'\bx\b', f'({x:.17g})', func_text)
-                y = Graph.Eval(expr)
-            y_vals.append(float(y))
-        except Exception as e:
-            # If evaluation fails, use NaN
-            y_vals.append(float('nan'))
-            if len(errors) < 3:
-                errors.append(f"x={x:.4g}: {str(e)}")
-    
-    return x_vals, y_vals, errors
+            return float(Graph.Eval(text))
+        except Exception:
+            return default
 
 
 def get_function_info(func):
     """
-    Extracts information from a TStdFunc.
-    
+    Extracts information from a Graph function (TStdFunc or TParFunc).
+
     Args:
-        func: TStdFunc to get info from
-    
+        func: function to get info from
+
     Returns:
         dict: Dictionary with keys:
-              - text: Function equation text
-              - x_from: Start of function domain
-              - x_to: End of function domain
+              - kind: 'std', 'par' or 'other'
+              - text: Function equation text (display form)
+              - x_text, y_text: parametric expressions ('' for standard functions)
+              - x_from, x_to: range of the independent variable (x for 'std', t for 'par')
     """
-    # Get function text
-    func_text = None
-    for attr in ['Text', 'text', 'Equation', 'equation', 'Formula', 'formula']:
-        if hasattr(func, attr):
-            val = getattr(func, attr)
-            if val and str(val) != 'f(x)':
-                func_text = str(val)
-                break
-    
-    if not func_text and hasattr(func, 'LegendText') and func.LegendText:
-        func_text = str(func.LegendText)
-    
-    if not func_text:
-        func_text = "unknown"
-    
-    # Get domain limits
-    x_from_raw = func.From if hasattr(func, 'From') else None
-    x_to_raw = func.To if hasattr(func, 'To') else None
-    
-    # Convert From value
-    if x_from_raw in (None, '', '-INF', '-∞'):
-        x_from = -10.0
+    kind = get_function_kind(func)
+    equation = _get_equation_text(func)
+
+    if isinstance(equation, tuple):
+        x_text, y_text = equation
+        func_text = f"x(t) = {x_text},  y(t) = {y_text}"
+        kind = 'par'
     else:
-        try:
-            x_from = float(x_from_raw)
-        except (ValueError, TypeError):
-            x_from = float(Graph.Eval(str(x_from_raw)))
-    
-    # Convert To value
-    if x_to_raw in (None, '', 'INF', '+INF', '∞', '+∞'):
-        x_to = 10.0
-    else:
-        try:
-            x_to = float(x_to_raw)
-        except (ValueError, TypeError):
-            x_to = float(Graph.Eval(str(x_to_raw)))
-    
+        x_text, y_text = '', ''
+        func_text = equation
+
+    default_from, default_to = DEFAULT_PAR_RANGE if kind == 'par' else DEFAULT_STD_RANGE
+    x_from = _eval_limit(getattr(func, 'From', None), default_from)
+    x_to = _eval_limit(getattr(func, 'To', None), default_to)
+
     return {
+        'kind': kind,
         'text': func_text,
+        'x_text': x_text,
+        'y_text': y_text,
         'x_from': x_from,
         'x_to': x_to
     }
 
 
-# =============================================================================
+def sample_function(func, ts, t0, tf):
+    """
+    Samples any Graph function at discrete values of its independent variable.
+
+    Evaluates the function at t_i = t0 + i*Ts using the Eval() method of
+    TBaseFuncType, which returns the (x, y) coordinate pair computed by Graph's
+    internal parser. For a standard function x_i == t_i; for a parametric
+    function x_i = x(t_i) and y_i = y(t_i).
+
+    Args:
+        func: function to sample (TStdFunc, TParFunc, ...)
+        ts: Sampling period / step of the independent variable (must be > 0)
+        t0: Start value of the independent variable
+        tf: End value of the independent variable (tf > t0)
+
+    Returns:
+        tuple: (t_vals, x_vals, y_vals, errors) where x_vals/y_vals hold NaN
+               for points that could not be evaluated and errors has at most
+               3 messages.
+
+    Raises:
+        ValueError: If ts <= 0 or tf <= t0
+    """
+    import re
+    import math
+
+    if ts <= 0:
+        raise ValueError("Sampling period must be > 0")
+    if tf <= t0:
+        raise ValueError("End time must be > Start time")
+
+    equation = _get_equation_text(func)
+    func_text = equation if isinstance(equation, str) else None
+
+    # Generate sample points, guarding against float drift on the last step
+    count = int(math.floor((tf - t0) / ts + 1e-9)) + 1
+    t_vals = [t0 + i * ts for i in range(count)]
+
+    x_vals = []
+    y_vals = []
+    errors = []
+    nan = float('nan')
+    for t in t_vals:
+        try:
+            if hasattr(func, 'Eval'):
+                # Eval returns the (x, y) coordinate pair
+                result = func.Eval(float(t))
+                x, y = float(result[0]), float(result[1])
+            elif hasattr(func, 'CalcY'):
+                x, y = float(t), float(func.CalcY(float(t)))
+            elif hasattr(func, 'Calc'):
+                x, y = float(t), float(func.Calc(float(t)))
+            elif func_text:
+                # Last resort: evaluate using Graph.Eval with substitution
+                expr = re.sub(r'\bx\b', f'({t:.17g})', func_text)
+                x, y = float(t), float(Graph.Eval(expr))
+            else:
+                raise ValueError("function cannot be evaluated")
+            x_vals.append(x)
+            y_vals.append(y)
+        except Exception as e:
+            x_vals.append(nan)
+            y_vals.append(nan)
+            if len(errors) < 3:
+                errors.append(f"t={t:.4g}: {str(e)}")
+
+    return t_vals, x_vals, y_vals, errors
+
+
+def sample_std_function(func, ts, t0, tf):
+    """
+    Samples a TStdFunc at discrete points.
+
+    Thin wrapper over sample_function() kept for backwards compatibility.
+
+    Returns:
+        tuple: (x_vals, y_vals, errors)
+    """
+    t_vals, x_vals, y_vals, errors = sample_function(func, ts, t0, tf)
+    return t_vals, y_vals, errors
+
+
+def sample_parametric_function(func, dt, t0, tf):
+    """
+    Samples a TParFunc at discrete values of the parameter t.
+
+    Args:
+        func: TParFunc to sample
+        dt: Time interval between samples (must be > 0)
+        t0: Start value of t
+        tf: End value of t (tf > t0)
+
+    Returns:
+        tuple: (t_vals, x_vals, y_vals, errors)
+    """
+    return sample_function(func, dt, t0, tf)
+
+
 # Numpy-based data extraction (requires numpy)
 # =============================================================================
 

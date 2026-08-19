@@ -667,22 +667,26 @@ Adds random noise to the selected point series. Supports both Normal (Gaussian) 
 
 ## Function Sampler
 
-Samples a selected mathematical function (TStdFunc) at discrete points to generate a point series. This is useful for converting continuous functions into discrete data for further processing or analysis.
+Samples a selected mathematical function at discrete points to generate a point series. This is useful for converting continuous functions into discrete data for further processing or analysis. Both standard functions `y = f(x)` (**TStdFunc**) and parametric functions `x(t), y(t)` (**TParFunc**) are supported.
 
 **Parameters:**
-*   **Selected Function**: Displays the equation and interval of the currently selected function.
-*   **Sampling Period (Ts)**: The time interval between consecutive samples. Default is 1% of the function's interval range.
+*   **Selected Function**: Displays the equation (both `x(t)` and `y(t)` for parametric functions) and the interval of the currently selected function.
+*   **Sampling Period (Ts)** / **Time Interval (dt)**: The interval between consecutive samples of the independent variable. Default is 1% of the function's interval range.
 *   **Start Time (t0)**: The starting point for sampling (defaults to function's `From` value).
 *   **End Time (tf)**: The ending point for sampling (defaults to function's `To` value).
+*   **Output Series** *(parametric only)*: What to plot — the sampled curve `(x(t), y(t))`, or the individual components `x(t) vs t` / `y(t) vs t`.
 *   **Series Color**: Choose the color for the generated point series.
 
 **Formula:**
-The plugin generates points using: `y_i = f(x_i)` where `x_i = t0 + i * Ts`
+*   Standard functions: `y_i = f(x_i)` where `x_i = t0 + i * Ts`
+*   Parametric functions: `(x_i, y_i) = (x(t_i), y(t_i))` where `t_i = t0 + i * dt`
+
+Sampling uses Graph's own expression evaluator (`Eval`), so the values match the plotted curve exactly. Points that cannot be evaluated (e.g. outside the domain) are skipped.
 
 **Usage:**
-1.  Select a function (TStdFunc) in the function panel.
+1.  Select a function (TStdFunc or TParFunc) in the function panel.
 2.  Open the dialog from `Plugins > Graphia > AWF Generators > Function Sampler...`
-3.  Adjust the sampling period and time range as needed.
+3.  Adjust the sampling period/interval and time range as needed. For parametric functions, choose the output series.
 4.  Click **Sample** to generate the point series.
 
 ![Function Sampler](screenshots/demo_function_sampler.png)
