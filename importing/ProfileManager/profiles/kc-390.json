@@ -1,16 +1,16 @@
 {
   "xaxis": {
-    "min": -2.2431,
-    "max": 24.6741,
+    "min": -1.6416667,
+    "max": 18.0583337,
     "title": "tiempo [h]"
   },
   "yaxis": {
-    "min": -426.0543954,
-    "max": 4686.5983494,
+    "min": -249.04346099999998,
+    "max": 2739.4780709999995,
     "title": "Carga [daN]"
   },
   "config": {
-    "title": "Probeta de Fragilización KC-390 - Tracción 200 hs",
+    "title": "Fragilización por H2 KC-390 - Tracción 200 hs - Req.286551",
     "show_legend": true,
     "legend_placement": 0
   },

@@ -672,6 +672,7 @@ Samples a selected mathematical function at discrete points to generate a point 
 **Parameters:**
 *   **Selected Function**: Displays the equation (both `x(t)` and `y(t)` for parametric functions) and the interval of the currently selected function.
 *   **Sampling Period (Ts)** / **Time Interval (dt)**: The interval between consecutive samples of the independent variable. Default is 1% of the function's interval range.
+*   **Total Sample Points**: Alternative to the sampling period. Generates exactly `N` uniformly spaced samples, including both the start and end values, using `Ts = (tf - t0) / (N - 1)` (or `dt` for parametric functions).
 *   **Start Time (t0)**: The starting point for sampling (defaults to function's `From` value).
 *   **End Time (tf)**: The ending point for sampling (defaults to function's `To` value).
 *   **Output Series** *(parametric only)*: What to plot — the sampled curve `(x(t), y(t))`, or the individual components `x(t) vs t` / `y(t) vs t`.
@@ -686,7 +687,7 @@ Sampling uses Graph's own expression evaluator (`Eval`), so the values match the
 **Usage:**
 1.  Select a function (TStdFunc or TParFunc) in the function panel.
 2.  Open the dialog from `Plugins > Graphia > AWF Generators > Function Sampler...`
-3.  Adjust the sampling period/interval and time range as needed. For parametric functions, choose the output series.
+3.  Choose a sampling period/interval or a total point count, and adjust the time range as needed. For parametric functions, choose the output series.
 4.  Click **Sample** to generate the point series.
 
 ![Function Sampler](screenshots/demo_function_sampler.png)

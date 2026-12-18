@@ -33,10 +33,7 @@ def morph_series(Action):
     ref_ymax = float(np.max(y_arr))
     ref_ymid = (ref_ymin + ref_ymax) / 2.0
 
-    visible_xmin = Graph.Axes.xAxis.Min
-    visible_xmax = Graph.Axes.xAxis.Max
-    visible_ymin = Graph.Axes.yAxis.Min
-    visible_ymax = Graph.Axes.yAxis.Max
+    current_limits = (ref_xmin, ref_xmax, ref_ymin, ref_ymax)
 
     visible_series = get_visible_point_series()
 
@@ -119,12 +116,44 @@ def morph_series(Action):
         # ── SCALE ──────────────────────────────────────────────
         y = sep(y)
         chk_scale, y = section_checkbox("SCALE", y, checked=True)
-        scale_ctl = []
-        edt_xmin, y = field_row("Xmin:", f"{visible_xmin:.6g}", f"(current: {ref_xmin:.4g})", y, scale_ctl)
-        edt_xmax, y = field_row("Xmax:", f"{visible_xmax:.6g}", f"(current: {ref_xmax:.4g})", y, scale_ctl)
-        edt_ymin, y = field_row("Ymin:", f"{visible_ymin:.6g}", f"(current: {ref_ymin:.4g})", y, scale_ctl)
-        edt_ymax, y = field_row("Ymax:", f"{visible_ymax:.6g}", f"(current: {ref_ymax:.4g})", y, scale_ctl)
+        chk_scale.Width = 78
+        pnl_scale = vcl.TPanel(Form)
+        pnl_scale.Parent = Form
+        pnl_scale.Left = 90
+        pnl_scale.Top = chk_scale.Top
+        pnl_scale.Width = 220
+        pnl_scale.Height = 20
+        pnl_scale.BevelOuter = "bvNone"
+        scale_ctl = [pnl_scale]
+
+        rb_current = vcl.TRadioButton(Form)
+        rb_window = vcl.TRadioButton(Form)
+        for radio, caption, left in ((rb_current, "current", 0), (rb_window, "window", 105)):
+            radio.Parent = pnl_scale
+            radio.Caption = caption
+            radio.Left = left
+            radio.Top = 0
+            radio.Width = 100
+            scale_ctl.append(radio)
+        rb_current.Checked = True
+
+        scale_fields = []
+        for caption, value in zip(("Xmin:", "Xmax:", "Ymin:", "Ymax:"), current_limits):
+            field, y = field_row(caption, str(value), f"(current: {value})", y, scale_ctl)
+            scale_fields.append(field)
+        edt_xmin, edt_xmax, edt_ymin, edt_ymax = scale_fields
         y += 8
+
+        def on_scale_radio(Sender):
+            limits = current_limits
+            if rb_window.Checked:
+                axes = Graph.Axes
+                limits = (axes.xAxis.Min, axes.xAxis.Max, axes.yAxis.Min, axes.yAxis.Max)
+            for field, value in zip(scale_fields, limits):
+                field.Text = str(value)
+
+        rb_current.OnClick = on_scale_radio
+        rb_window.OnClick = on_scale_radio
 
         def on_chk_scale(Sender):
             set_enabled(scale_ctl, chk_scale.Checked)

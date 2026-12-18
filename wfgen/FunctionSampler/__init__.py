@@ -11,8 +11,8 @@ from common import (
 )
 
 PluginName = "Function Sampler"
-PluginVersion = "1.1"
-PluginDescription = "Samples the selected standard or parametric function at discrete points with a given sampling period."
+PluginVersion = "1.2"
+PluginDescription = "Samples the selected standard or parametric function using a sampling period or a total point count."
 
 # Output modes for parametric functions
 OUT_CURVE = 0   # (x(t), y(t))
@@ -160,17 +160,18 @@ def sample_function_dialog(Action):
         labels.append(lbl_params)
         y_cursor += 28
 
-        # Sampling period / time interval
-        lbl_ts = vcl.TLabel(Form)
-        lbl_ts.Parent = Form
-        lbl_ts.Caption = f"Time Interval ({step_name}):" if is_par else "Sampling Period (Ts):"
-        lbl_ts.Left = 20
-        lbl_ts.Top = y_cursor + 3
-        labels.append(lbl_ts)
+        # Sampling mode: period / interval
+        rb_ts = vcl.TRadioButton(Form)
+        rb_ts.Parent = Form
+        rb_ts.Caption = f"Time Interval ({step_name}):" if is_par else "Sampling Period (Ts):"
+        rb_ts.Left = 20
+        rb_ts.Top = y_cursor + 3
+        rb_ts.Width = 155
+        rb_ts.Checked = True
 
         edit_ts = vcl.TEdit(Form)
         edit_ts.Parent = Form
-        edit_ts.Left = 160
+        edit_ts.Left = 180
         edit_ts.Top = y_cursor
         edit_ts.Width = 80
         edit_ts.Text = f"{suggested_ts:.6g}"
@@ -179,10 +180,34 @@ def sample_function_dialog(Action):
         lbl_count = vcl.TLabel(Form)
         lbl_count.Parent = Form
         lbl_count.Caption = ""
-        lbl_count.Left = 260
+        lbl_count.Left = 280
         lbl_count.Top = y_cursor + 3
         lbl_count.Font.Color = 0x808080
         labels.append(lbl_count)
+        y_cursor += 30
+
+        # Sampling mode: exact total number of points (including both ends)
+        rb_points = vcl.TRadioButton(Form)
+        rb_points.Parent = Form
+        rb_points.Caption = "Total Sample Points:"
+        rb_points.Left = 20
+        rb_points.Top = y_cursor + 3
+        rb_points.Width = 155
+
+        edit_points = vcl.TEdit(Form)
+        edit_points.Parent = Form
+        edit_points.Left = 180
+        edit_points.Top = y_cursor
+        edit_points.Width = 80
+        edit_points.Text = "101"
+
+        lbl_derived_ts = vcl.TLabel(Form)
+        lbl_derived_ts.Parent = Form
+        lbl_derived_ts.Caption = ""
+        lbl_derived_ts.Left = 280
+        lbl_derived_ts.Top = y_cursor + 3
+        lbl_derived_ts.Font.Color = 0x808080
+        labels.append(lbl_derived_ts)
         y_cursor += 30
 
         # Start time
@@ -219,21 +244,44 @@ def sample_function_dialog(Action):
 
         def update_count(Sender):
             try:
-                ts = float(edit_ts.Text)
                 t0 = float(edit_t0.Text)
                 tf = float(edit_tf.Text)
-                if ts > 0 and tf > t0:
-                    count = int(math.floor((tf - t0) / ts + 1e-9)) + 1
-                    lbl_count.Caption = f"≈ {count} points"
+                if rb_ts.Checked:
+                    ts = float(edit_ts.Text)
+                    if ts > 0 and tf > t0:
+                        count = int(math.floor((tf - t0) / ts + 1e-9)) + 1
+                        lbl_count.Caption = f"≈ {count} points"
+                    else:
+                        lbl_count.Caption = "(invalid)"
+                    lbl_derived_ts.Caption = ""
                 else:
-                    lbl_count.Caption = "(invalid)"
+                    count = int(edit_points.Text)
+                    lbl_count.Caption = ""
+                    if count >= 2 and tf > t0:
+                        derived_ts = (tf - t0) / (count - 1)
+                        lbl_derived_ts.Caption = f"{step_name} = {derived_ts:.6g}"
+                    else:
+                        lbl_derived_ts.Caption = "(invalid)"
             except:
-                lbl_count.Caption = "(error)"
+                if rb_ts.Checked:
+                    lbl_count.Caption = "(error)"
+                    lbl_derived_ts.Caption = ""
+                else:
+                    lbl_count.Caption = ""
+                    lbl_derived_ts.Caption = "(error)"
+
+        def update_sampling_mode(Sender):
+            edit_ts.Enabled = rb_ts.Checked
+            edit_points.Enabled = rb_points.Checked
+            update_count(Sender)
 
         edit_ts.OnChange = update_count
+        edit_points.OnChange = update_count
         edit_t0.OnChange = update_count
         edit_tf.OnChange = update_count
-        update_count(None)  # Initial update
+        rb_ts.OnClick = update_sampling_mode
+        rb_points.OnClick = update_sampling_mode
+        update_sampling_mode(None)  # Initial update
 
         # Output mode (parametric functions only)
         cb_output = None
@@ -310,9 +358,20 @@ def sample_function_dialog(Action):
         if Form.ShowModal() == 1:
             try:
                 # Get parameters from dialog
-                ts = float(edit_ts.Text)
                 t0 = float(edit_t0.Text)
                 tf = float(edit_tf.Text)
+                point_count = None
+
+                if rb_points.Checked:
+                    point_count = int(edit_points.Text)
+                    if point_count < 2:
+                        raise ValueError("Total sample points must be an integer greater than or equal to 2")
+                    if tf <= t0:
+                        raise ValueError("End time must be > Start time")
+                    # Including both t0 and tf gives exactly point_count samples.
+                    ts = (tf - t0) / (point_count - 1)
+                else:
+                    ts = float(edit_ts.Text)
 
                 # Use the decoupled sampling function from common
                 t_vals, sx_vals, sy_vals, errors = sample_function(func, ts, t0, tf)
@@ -352,9 +411,15 @@ def sample_function_dialog(Action):
                         described = f"y(t) = {y_text}"
                     else:
                         described = f"({x_text}, {y_text})"
-                    legend_text = f"Sampled: {described} (dt={ts:.4g})"
+                    if point_count is not None:
+                        legend_text = f"Sampled: {described} (N={point_count}, dt={ts:.4g})"
+                    else:
+                        legend_text = f"Sampled: {described} (dt={ts:.4g})"
                 else:
-                    legend_text = f"Sampled: {func_text} (Ts={ts:.4g})"
+                    if point_count is not None:
+                        legend_text = f"Sampled: {func_text} (N={point_count}, Ts={ts:.4g})"
+                    else:
+                        legend_text = f"Sampled: {func_text} (Ts={ts:.4g})"
                 new_series.LegendText = legend_text
 
                 new_series.Size = 2  # Marker size
