@@ -18,6 +18,8 @@ PluginDescription = (
     "using streaming (low memory)."
 )
 
+MEAN_COLOR = 0x404040  # dark gray (BGR) — always used for the mean curves
+
 
 # ─── X-range quick scan ───────────────────────────────────────────────────────
 
@@ -1208,13 +1210,13 @@ def plot_envelope(Action):
         hi_label = f"p{int(pct_hi)}" if pct_hi < 100 else "max"
 
         for i, col_name in enumerate(y_col_names):
-            c_hi   = safe_color(SERIES_COLORS[(2 * i)     % 12])
-            c_lo   = safe_color(SERIES_COLORS[(2 * i + 1) % 12])
-            c_mean = safe_color(SERIES_COLORS[(2 * i + 2) % 12])
+            # One color per variable: upper and lower envelopes share it.
+            c_var  = safe_color(SERIES_COLORS[i % len(SERIES_COLORS)])
+            c_mean = safe_color(MEAN_COLOR)
 
             curves = [
-                ('upper', col_upper[i], f"{col_name} [{hi_label} env]", c_hi),
-                ('lower', col_lower[i], f"{col_name} [{lo_label} env]", c_lo),
+                ('upper', col_upper[i], f"{col_name} [{hi_label} env]", c_var),
+                ('lower', col_lower[i], f"{col_name} [{lo_label} env]", c_var),
             ]
             if include_mean and col_mean is not None:
                 curves.append(('mean', col_mean[i], f"{col_name} [mean]", c_mean))
@@ -1255,12 +1257,23 @@ def plot_envelope(Action):
                     sh.Color      = shading_color
                     sh.LegendText   = f"{col_name} [envelope band]"
                     sh.ShowInLegend = False
+                    # "Marcar límites" off: no outline around the fill.
+                    try:
+                        sh.MarkBorder = False
+                    except Exception:
+                        pass
                     ma_up.ChildList.append(sh)
 
-                    ma_up.Color = c_hi
-                    ma_lo.Color = c_lo
+                    # The band carriers must stay invisible: only the fill is
+                    # wanted, not its boundary lines (the envelope series
+                    # already draw them).
                     for ma in (ma_up, ma_lo):
                         ma.ShowInLegend = False
+                        ma.Color = shading_color   # blend into the fill
+                        try:
+                            ma.Style = 5           # psClear — no line drawn
+                        except Exception:
+                            pass
                         try:
                             ma.Size = 0
                         except Exception:
